@@ -87,23 +87,32 @@ schedule_validation_t schedule_validate(uint32_t t1, uint32_t t2,
 }
 
 /* Находим минимальную одинаковую сетку периодов для режима без командного канала */
-void schedule_periodic_only_minimum(uint32_t len1, uint32_t len2,
-                                    uint32_t guard, uint32_t *g_min,
-                                    uint32_t *phase, uint32_t *sum_min)
+void schedule_periodic_only_minimum_with_params(uint32_t len1, uint32_t len2,
+                                                uint32_t guard, uint32_t frame_cycles,
+                                                uint32_t timer2_prescaler, uint32_t *g_min,
+                                                uint32_t *phase, uint32_t *sum_min)
 {
-    uint32_t tx1 = schedule_line_cycles(len1);
-    uint32_t tx2 = schedule_line_cycles(len2);
+    uint32_t tx1 = len1 * frame_cycles;
+    uint32_t tx2 = len2 * frame_cycles;
     uint32_t gap = tx1 + tx2 + 2U * guard;
-
-    /* Округлить интервал вверх до шага Timer2 с делителем 128 */
-    gap = ((gap + SCHED_TIMER2_PRESCALER - 1U) / SCHED_TIMER2_PRESCALER) * SCHED_TIMER2_PRESCALER;
-    /* Без ответов команд два потока разделяются временем передачи и двумя защитными промежутками */
+    /* Round up to a representable Timer2 period. */
+    gap = ((gap + timer2_prescaler - 1U) / timer2_prescaler) * timer2_prescaler;
     if (g_min != 0)
         *g_min = gap;
     if (phase != 0)
         *phase = tx1 + guard;
     if (sum_min != 0)
         *sum_min = 2U * gap;
+}
+
+void schedule_periodic_only_minimum(uint32_t len1, uint32_t len2,
+                                    uint32_t guard, uint32_t *g_min,
+                                    uint32_t *phase, uint32_t *sum_min)
+{
+    schedule_periodic_only_minimum_with_params(len1, len2, guard,
+                                               SCHED_UART_FRAME_CYCLES,
+                                               SCHED_TIMER2_PRESCALER,
+                                               g_min, phase, sum_min);
 }
 
 /* Округляем найденный период вверх до целого числа миллисекунд и считает сумму двух периодов */

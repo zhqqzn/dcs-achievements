@@ -90,3 +90,30 @@ service_tx_complete_open_slot:
     sts control_slot_open, r19 /* сохранить control_slot_open в SRAM (r19). */
 service_tx_complete_return:
     ret /* вернуться к инструкции после соответствующего RCALL. */
+
+#if TASK2_PERIODIC_ONLY
+/*
+ * Task2 has two fixed 6-byte strings and no command replies.
+ * The timer ISR writes byte 0 at the calibrated compare instant; this
+ * routine transmits bytes 1..5. There is no shared mutable TX pointer.
+ * It is safe to wait here only while the half-period gap exceeds the
+ * measured maximum ISR duration; trace-task2 checks the resulting stream.
+ * Entry: Z points at the second byte. Clobbers r19, r24 and Z.
+ */
+uart_task2_send_tail:
+uart_task2_send_next:
+    ld r24, Z+
+    tst r24
+    breq uart_task2_send_done
+uart_task2_wait_udre:
+    in r19, _SFR_IO_ADDR(UCSRA)
+    sbrs r19, UDRE
+    rjmp uart_task2_wait_udre
+    out _SFR_IO_ADDR(UDR), r24
+#if TRACE_SCHEDULE
+    out _SFR_IO_ADDR(PORTB), r24
+#endif
+    rjmp uart_task2_send_next
+uart_task2_send_done:
+    ret
+#endif

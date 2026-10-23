@@ -38,6 +38,11 @@ int main(void)
                                    &g, &phase, &sum);
     CHECK(g == 16384UL && phase == 8192UL && sum == 32768UL,
           "periodic-only theoretical minimum with guards");
+    /* Независимо проверяем ускоренный профиль Task2 при U2X=1, UBRR=0, Timer2 /8. */
+    schedule_periodic_only_minimum_with_params(6U, 6U, 32U, 80U, 8U,
+                                               &g, &phase, &sum);
+    CHECK(g == 1024U && phase == 512U && sum == 2048U,
+          "Task2 2-Mbit/s candidate with guards");
     schedule_integer_ms_minimum(6U, 6U, SCHED_OUTPUT_GUARD_CYCLES,
                                 &periods_ms, &sum_ms);
     CHECK(periods_ms == 2UL && sum_ms == 4UL,

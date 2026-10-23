@@ -77,7 +77,7 @@ static bool bytes_equal(const output_line_t *line, const char *text)
 static void usage(const char *program)
 {
     fprintf(stderr,
-            "Usage: %s TRACE.csv [--t1 cycles] [--t2 cycles] [--phi cycles] [--tolerance cycles] [--minimum-lines N]\n",
+            "Usage: %s TRACE.csv [--t1 cycles] [--t2 cycles] [--phi cycles] [--tolerance cycles] [--minimum-lines N] [--end-cycle N --max-byte-gap N]\n",
             program);
 }
 
@@ -88,6 +88,7 @@ int main(int argc, char **argv)
     uint64_t t1 = 16384U, t2 = 16384U, phi = 8192U;
     int64_t tolerance = 4;
     size_t minimum_lines = 10U;
+    uint64_t end_cycle = 0U, max_byte_gap = 0U;
     FILE *input = NULL;
     char *buffer = NULL;
     size_t buffer_size = 0U;
@@ -106,6 +107,8 @@ int main(int argc, char **argv)
     timing_error_t *errors = NULL;
     size_t errors_count = 0U, errors_capacity = 0U;
     size_t malformed_count = 0U;
+    bool trailing_ok = true, coverage_ok = true;
+    int trailing_stream = -1;
     int result = 1;
 
     for (int arg = 1; arg < argc; ++arg) {
@@ -114,10 +117,13 @@ int main(int argc, char **argv)
         else if (strcmp(argv[arg], "--phi") == 0 && arg + 1 < argc) phi = strtoull(argv[++arg], NULL, 10);
         else if (strcmp(argv[arg], "--tolerance") == 0 && arg + 1 < argc) tolerance = strtoll(argv[++arg], NULL, 10);
         else if (strcmp(argv[arg], "--minimum-lines") == 0 && arg + 1 < argc) minimum_lines = (size_t)strtoul(argv[++arg], NULL, 10);
+        else if (strcmp(argv[arg], "--end-cycle") == 0 && arg + 1 < argc) end_cycle = strtoull(argv[++arg], NULL, 10);
+        else if (strcmp(argv[arg], "--max-byte-gap") == 0 && arg + 1 < argc) max_byte_gap = strtoull(argv[++arg], NULL, 10);
         else if (argv[arg][0] == '-' || path != NULL) { usage(argv[0]); return 2; }
         else path = argv[arg];
     }
-    if (path == NULL || t1 == 0U || t2 == 0U || tolerance < 0 || minimum_lines == 0U) {
+    if (path == NULL || t1 == 0U || t2 == 0U || tolerance < 0 || minimum_lines == 0U ||
+        ((end_cycle == 0U) != (max_byte_gap == 0U))) {
         usage(argv[0]);
         return 2;
     }
@@ -151,6 +157,10 @@ int main(int argc, char **argv)
         }
         if (row.kind == TRACE_KIND_TIMER1_START && epoch == UINT64_MAX)
             epoch = row.cycle;
+        if (end_cycle != 0U && row.cycle >= end_cycle) {
+            fprintf(stderr, "FAIL: trace event at or after requested end cycle\n");
+            goto cleanup;
+        }
         if (row.kind == TRACE_KIND_UDR_WRITE && append_event(&events, &event_count, &event_capacity, row.cycle, row.value) != 0) {
             fprintf(stderr, "FAIL: out of memory reading UDR events\n");
             goto cleanup;
@@ -202,6 +212,63 @@ int main(int argc, char **argv)
         }
     }
 
+    /* Незавершённая строка допустима только у явно указанной границы наблюдения.
+     * Проверяем её содержимое, ближайшее плановое событие и отсутствие
+     * достаточно долгого простоя, во время которого следующий байт должен
+     * был появиться. Без границы сохраняем строгий контракт старых фикстур. */
+    if (pending_len > 0U) {
+        trailing_ok = false;
+        if (end_cycle != 0U && pending_len < UART_DEFAULT_STREAM1_FRAME_BYTES &&
+            event_count != 0U && events[event_count - 1U].cycle < end_cycle &&
+            end_cycle - events[event_count - 1U].cycle <= max_byte_gap) {
+            const char *frames[2] = {UART_DEFAULT_STREAM1_FRAME, UART_DEFAULT_STREAM2_FRAME};
+            for (size_t stream = 0U; stream < 2U; ++stream) {
+                uint64_t period = stream == 0U ? t1 : t2;
+                uint64_t offset = stream == 0U ? t1 : phi + t2;
+                size_t index = stream == 0U ? ping_count : pong_count;
+                uint64_t expected = epoch + offset + (uint64_t)index * period;
+                int64_t error = (int64_t)pending_cycle - (int64_t)expected;
+                if (pending_len < strlen(frames[stream]) &&
+                    memcmp(pending, frames[stream], pending_len) == 0 &&
+                    error >= -tolerance && error <= tolerance) {
+                    if (trailing_stream != -1) {
+                        trailing_stream = -1; /* Неоднозначную классификацию отвергаем. */
+                        break;
+                    }
+                    trailing_stream = (int)stream;
+                }
+            }
+            trailing_ok = trailing_stream != -1;
+        }
+    }
+
+    /* Не даём отсутствующему последнему событию превратиться в PASS только
+     * потому, что оставшиеся корректные события попали в допуск. */
+    if (end_cycle != 0U) {
+        for (size_t stream = 0U; stream < 2U; ++stream) {
+            uint64_t period = stream == 0U ? t1 : t2;
+            uint64_t first = epoch + (stream == 0U ? t1 : phi + t2);
+            uint64_t observed = (stream == 0U ? ping_count : pong_count) +
+                                (trailing_stream == (int)stream ? 1U : 0U);
+            uint64_t mandatory = 0U, possible = 0U;
+            uint64_t bound = end_cycle > (uint64_t)tolerance ?
+                             end_cycle - (uint64_t)tolerance - 1U : 0U;
+            if (first <= bound)
+                mandatory = (bound - first) / period + 1U;
+            /* В допуске разрешаем событие, появившееся до формального compare. */
+            bound = UINT64_MAX - end_cycle > (uint64_t)tolerance ?
+                    end_cycle + (uint64_t)tolerance : UINT64_MAX;
+            if (first < bound)
+                possible = (bound - 1U - first) / period + 1U;
+            if (observed < mandatory || observed > possible) {
+                coverage_ok = false;
+                printf("Event count mismatch for %s: observed=%" PRIu64
+                       " mandatory=%" PRIu64 " possible=%" PRIu64 "\n",
+                       stream == 0U ? "ping" : "pong", observed, mandatory, possible);
+            }
+        }
+    }
+
     for (size_t stream_index = 0U; stream_index < 2U; ++stream_index) {
         const char *name = stream_index == 0U ? "ping" : "pong";
         uint64_t period = stream_index == 0U ? t1 : t2;
@@ -230,7 +297,7 @@ int main(int argc, char **argv)
     if (malformed_count > 10U)
         printf("... and %zu more malformed/unexpected line(s)\n", malformed_count - 10U);
     if (pending_len > 0U) {
-        printf("Partial trailing bytes at cycle %" PRIu64 " ignored (trace ended mid-line): ", pending_cycle);
+        printf("Partial trailing bytes at cycle %" PRIu64 " (trace ended mid-line): ", pending_cycle);
         for (i = 0U; i < pending_len; ++i) printf("%02x ", pending[i]);
         putchar('\n');
     }
@@ -258,8 +325,10 @@ int main(int argc, char **argv)
             break;
         }
     }
+    if (pending_len > 0U && !trailing_ok)
+        puts("Invalid trailing fragment: not a timely scheduled prefix at the simulation boundary");
     if (ping_count >= minimum_lines && pong_count >= minimum_lines && malformed_count == 0U &&
-        pending_len == 0U && timing_ok) {
+        trailing_ok && coverage_ok && timing_ok) {
         puts("PASS: all observed first-byte UDR writes are within the configured bound");
         puts("Scope: simavr model only; this does not prove physical-hardware timing.");
         result = 0;

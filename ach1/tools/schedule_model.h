@@ -35,6 +35,10 @@ uint32_t schedule_gcd(uint32_t a, uint32_t b);
 uint32_t schedule_line_cycles(uint32_t length_including_crlf);
 schedule_validation_t schedule_validate(uint32_t t1, uint32_t t2,
                                          uint32_t len1, uint32_t len2);
+void schedule_periodic_only_minimum_with_params(uint32_t len1, uint32_t len2,
+                                                uint32_t guard, uint32_t frame_cycles,
+                                                uint32_t timer2_prescaler, uint32_t *g_min,
+                                                uint32_t *phase, uint32_t *sum_min);
 void schedule_periodic_only_minimum(uint32_t len1, uint32_t len2,
                                     uint32_t guard, uint32_t *g_min,
                                     uint32_t *phase, uint32_t *sum_min);

@@ -70,6 +70,34 @@ static int generate_task2(bool bad_timing)
     return 0;
 }
 
+/* Короткий прогон 2 Мбит/с: cutoff=13950 обрывает последний pong
+ * после двух первых байтов; отрицательные варианты проверяют, что повреждения
+ * и пропуски не маскируются допуском на конец наблюдения. */
+static int generate_task2_boundary(unsigned fault)
+{
+    const uint64_t epoch = 1000U, limit = 13950U;
+    if (add_row(TRACE_KIND_TIMER1_START, epoch, 1U) != 0) return -1;
+    for (unsigned i = 0U; i < 12U; ++i) {
+        uint64_t ping = epoch + 1024U + (uint64_t)i * 1024U;
+        uint64_t pong = epoch + 1536U + (uint64_t)i * 1024U;
+        if (!(fault == 2U && i == 11U)) {
+            for (size_t j = 0U; j < UART_DEFAULT_STREAM1_FRAME_BYTES; ++j)
+                if (ping + j * 80U < limit &&
+                    add_row(TRACE_KIND_UDR_WRITE, ping + j * 80U,
+                            (unsigned char)UART_DEFAULT_STREAM1_FRAME[j]) != 0) return -1;
+        }
+        for (size_t j = 0U; j < UART_DEFAULT_STREAM2_FRAME_BYTES; ++j) {
+            uint64_t cycle = pong + j * 80U + (fault == 3U && i == 11U ? 6U : 0U);
+            if (cycle < limit) {
+                unsigned char value = (unsigned char)UART_DEFAULT_STREAM2_FRAME[j];
+                if (fault == 1U && i == 11U && j == 1U) value = 'X';
+                if (add_row(TRACE_KIND_UDR_WRITE, cycle, value) != 0) return -1;
+            }
+        }
+    }
+    return 0;
+}
+
 /* Кодируем снимок счётчика, периоды, длины и активные строки тем же форматом, что диагностическая прошивка */
 static int add_stress_epoch_marker(uint64_t sample)
 {
@@ -127,12 +155,16 @@ static int generate_stress(bool bad_timing)
 int main(int argc, char **argv)
 {
     if (argc != 3) {
-        fprintf(stderr, "Usage: %s task2|task2-bad|stress|stress-bad output.csv\n", argv[0]);
+        fprintf(stderr, "Usage: %s task2|task2-bad|task2-boundary*|stress|stress-bad output.csv\n", argv[0]);
         return 2;
     }
     int status;
     if (strcmp(argv[1], "task2") == 0) status = generate_task2(false);
     else if (strcmp(argv[1], "task2-bad") == 0) status = generate_task2(true);
+    else if (strcmp(argv[1], "task2-boundary") == 0) status = generate_task2_boundary(0U);
+    else if (strcmp(argv[1], "task2-boundary-corrupt") == 0) status = generate_task2_boundary(1U);
+    else if (strcmp(argv[1], "task2-boundary-missing") == 0) status = generate_task2_boundary(2U);
+    else if (strcmp(argv[1], "task2-boundary-timing") == 0) status = generate_task2_boundary(3U);
     else if (strcmp(argv[1], "stress") == 0) status = generate_stress(false);
     else if (strcmp(argv[1], "stress-bad") == 0) status = generate_stress(true);
     else { fprintf(stderr, "Unknown fixture '%s'\n", argv[1]); return 2; }

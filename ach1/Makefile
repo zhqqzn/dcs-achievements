@@ -20,6 +20,7 @@ SIMAVR_STRESS_TRACE := build/simavr-stress-trace
 STRESS_TRACE := build/stress_trace.csv
 STRESS_DONE_FILE ?= /tmp/avr_pingpong_stress.done
 STRESS_CYCLES ?= 800000000
+TASK2_TRACE_CYCLES ?= 3000000
 # PTY- и трассировочные обёртки используют библиотеки из пакетов разработки simavr
 SIMAVR_CFLAGS := $(shell pkg-config --cflags simavr simavrparts 2>/dev/null)
 SIMAVR_LIBS := $(shell pkg-config --libs simavr simavrparts 2>/dev/null)
@@ -49,7 +50,7 @@ $(TARGET).hex: $(TARGET).elf
 
 # Вариант средней сложности: только периодические строки с равными интервалами
 $(TASK2_TARGET).elf: $(SRC) src/config.inc src/protocol_contract.inc $(ASM_MODULES) | build
-	$(AVR_CC) -mmcu=$(MCU) -DF_CPU=$(F_CPU) -DTASK2_PERIODIC_ONLY=1 -DTIMER1_INTERVAL=16384 -DTIMER2_INTERVAL=16384 -I src -x assembler-with-cpp -g -Os -Wall -Wextra $< -o $@
+	$(AVR_CC) -mmcu=$(MCU) -DF_CPU=$(F_CPU) -DTASK2_PERIODIC_ONLY=1 -DTIMER1_INTERVAL=1024 -DTIMER2_INTERVAL=1024 -I src -x assembler-with-cpp -g -Os -Wall -Wextra $< -o $@
 
 $(TASK2_TARGET).hex: $(TASK2_TARGET).elf
 	$(AVR_OBJCOPY) -O ihex -R .eeprom $< $@
@@ -115,8 +116,8 @@ trace-stress: $(STRESS_TARGET).elf $(SIMAVR_STRESS_TRACE) $(STRESS_CLIENT) $(ANA
 
 # Запуск без GDB: остановки процессора меняют результаты измерения. Трасса содержит циклы записи в UDR
 trace-task2: $(TASK2_TARGET).elf $(SIMAVR_TRACE) $(ANALYZE_UDR)
-	./$(SIMAVR_TRACE) $(TASK2_TARGET).elf 3000000 build/udr_trace.csv
-	./$(ANALYZE_UDR) build/udr_trace.csv --t1 16384 --t2 16384 --phi 8192 --tolerance 4
+	./$(SIMAVR_TRACE) $(TASK2_TARGET).elf $(TASK2_TRACE_CYCLES) build/udr_trace.csv
+	./$(ANALYZE_UDR) build/udr_trace.csv --t1 1024 --t2 1024 --phi 512 --tolerance 4 --end-cycle $(TASK2_TRACE_CYCLES) --max-byte-gap 128
 
 sim-pty: $(TARGET).elf $(SIMAVR_PTY) $(CONSOLE)
 	./$(SIMAVR_PTY) $(TARGET).elf

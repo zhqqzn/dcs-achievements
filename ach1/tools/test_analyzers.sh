@@ -66,6 +66,41 @@ if ! grep -q '^FAIL:' build/test-task2-bad.out; then
 fi
 echo 'PASS: out-of-bound task-2 UDR trace is rejected'
 
+# Сымитированная граница наблюдения посреди последнего pong допустима,
+# только если это префикс ожидаемой строки в пределах допустимого ожидания байта.
+build/test-trace-fixture task2-boundary build/test-task2-boundary.csv
+build/analyze-udr-trace build/test-task2-boundary.csv --t1 1024 --t2 1024 --phi 512 --tolerance 4 --end-cycle 13950 --max-byte-gap 128 > build/test-task2-boundary.out
+if ! grep -q '^PASS:' build/test-task2-boundary.out; then
+    cat build/test-task2-boundary.out
+    echo 'FAIL: valid boundary fragment was rejected' >&2
+    exit 1
+fi
+echo 'PASS: scheduled prefix clipped by observation boundary is accepted'
+
+# Без явного конца наблюдения та же незавершённая строка не считается доказанной.
+if build/analyze-udr-trace build/test-task2-boundary.csv --t1 1024 --t2 1024 --phi 512 --tolerance 4 > build/test-task2-boundary-no-limit.out; then
+    echo 'FAIL: analyzer ignored trailing bytes without an explicit observation boundary' >&2
+    exit 1
+fi
+echo 'PASS: trailing bytes require an explicit observation boundary'
+
+for kind in corrupt missing timing; do
+    build/test-trace-fixture "task2-boundary-$kind" "build/test-task2-boundary-$kind.csv"
+    if build/analyze-udr-trace "build/test-task2-boundary-$kind.csv" --t1 1024 --t2 1024 --phi 512 --tolerance 4 --end-cycle 13950 --max-byte-gap 128 > "build/test-task2-boundary-$kind.out"; then
+        echo "FAIL: analyzer accepted task2 boundary fault: $kind" >&2
+        exit 1
+    fi
+    echo "PASS: task2 boundary fault rejected: $kind"
+done
+
+# Прерванная передача, для которой было достаточно времени на следующий байт,
+# не является допустимым обрезанием по границе наблюдения.
+if build/analyze-udr-trace build/test-task2-boundary.csv --t1 1024 --t2 1024 --phi 512 --tolerance 4 --end-cycle 14080 --max-byte-gap 128 > build/test-task2-boundary-stale.out; then
+    echo 'FAIL: analyzer accepted stale trailing bytes' >&2
+    exit 1
+fi
+echo 'PASS: stale trailing bytes rejected'
+
 # То же для командной нагрузки: анализатор должен восстановить эпохи и целостность строк
 build/test-trace-fixture stress build/test-stress.csv
 build/analyze-stress-trace build/test-stress.csv --tolerance 4 --minimum-epochs 20 --minimum-events 10 > build/test-stress.out

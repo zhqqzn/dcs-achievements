@@ -2,7 +2,7 @@
 
 /*
  * Конфиг ATmega8.
- * При 16 МГц, U2X=1 и UBRR=16 фактическая скорость USART ок. 117647 бод.
+ * Командный режим: UBRR=16 (около 117647 бод); Task2: UBRR=0 (2 Мбит/с).
  */
 #ifndef TIMER1_INTERVAL
 #define TIMER1_INTERVAL 24064
@@ -14,8 +14,16 @@
 #define TASK2_PERIODIC_ONLY 0
 #endif
 
+#if TASK2_PERIODIC_ONLY
+#define UART_UBRR_VALUE 0 /* Асинхронный 8N1, U2X=1: 2 Мбит/с. */
+#else
 #define UART_UBRR_VALUE 16
+#endif
+#if TASK2_PERIODIC_ONLY
+#define UART_BAUD_REQUESTED 2000000
+#else
 #define UART_BAUD_REQUESTED 115200
+#endif
 #define UART_U2X_VALUE 1
 
 #define MAX_STR_LEN UART_OUTPUT_LINE_MAX_BYTES /* Передаваемые байты с CR/LF, без завершающего NUL. */
@@ -43,9 +51,19 @@
  */
 #define COMPARE_EARLY_A 19
 #define COMPARE_EARLY_PHASE 20 /* Timer1B: компенсация до сброса предделителя Timer2; требуется повторная трассировка после изменений ISR. */
+#if TASK2_PERIODIC_ONLY
+#define TIMER2_PRESCALER 8
+#define TIMER2_MAX_INTERVAL 2048
+#else
 #define TIMER2_PRESCALER 128
 #define TIMER2_MAX_INTERVAL 32768 /* Timer2 CTC: (OCR2+1)*128, от 128 до 32768 тактов. */
+#endif
 
+#if TASK2_PERIODIC_ONLY
+#if TIMER2_INTERVAL < TIMER2_PRESCALER || TIMER2_INTERVAL > TIMER2_MAX_INTERVAL || (TIMER2_INTERVAL % TIMER2_PRESCALER) != 0
+#error "Task2 TIMER2_INTERVAL must be representable by Timer2 CTC prescaler"
+#endif
+#endif
 #if TIMER1_INTERVAL < 1 || TIMER1_INTERVAL > 65535
 #error "TIMER1_INTERVAL must fit the 16-bit Timer1 counter"
 #endif
