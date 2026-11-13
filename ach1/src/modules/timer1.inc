@@ -71,7 +71,7 @@ __vector_6:
 
 #if !TASK2_PERIODIC_ONLY
     /* Очистить TXC, сохранив U2X; это выполняется после критичной записи в UDR. */
-    ldi r24, (1<<TXC)|(1<<U2X) /* подготовить битовую маску настройки в r24; следующая инструкция использует это значение. */
+    ldi r24, (1<<TXC)|UART_UCSRA_U2X_BITS /* подготовить битовую маску настройки в r24; следующая инструкция использует это значение. */
     out _SFR_IO_ADDR(UCSRA), r24 /* записать r24 в статус/управление USART (UCSRA). */
     sts tx_ptr_lo, r30 /* сохранить tx_ptr_lo в SRAM (r30). */
     sts tx_ptr_hi, r31 /* сохранить tx_ptr_hi в SRAM (r31). */
@@ -128,11 +128,7 @@ __vector_7:
     out _SFR_IO_ADDR(SFIOR), r18    /* Сбросить фазу предделителя перед запуском Timer2. */
     clr r18                         /* Подготовить начальное значение счётчика Timer2. */
     out _SFR_IO_ADDR(TCNT2), r18    /* Начать период Timer2 с нулевого счётчика. */
-#if TASK2_PERIODIC_ONLY
-    ldi r18, (1<<WGM21)|(1<<CS21) /* CTC, внутренний такт и делитель 8. */
-#else
-    ldi r18, (1<<WGM21)|(1<<CS22)|(1<<CS20) /* CTC, внутренний такт и делитель 128. */
-#endif
+    ldi r18, (1<<WGM21)|TIMER2_CS_BITS /* Select Timer2 CTC and the configured prescaler. */
     out _SFR_IO_ADDR(TCCR2), r18    /* Запустить независимый Timer2; первое сравнение наступит через T2. */
     ldi r18, 1                      /* Отметить, что Timer2 теперь работает. */
     sts timer2_started, r18         /* Главный цикл теперь должен учитывать срок Timer2, а не OCR1B. */

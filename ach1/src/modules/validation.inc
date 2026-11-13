@@ -137,11 +137,14 @@ config_invalid:
 /* Вход: длина в r24; выход: время передачи в r21:r20 (Task2: 80 тактов/байт, иначе 1360). После умножения r1 обнуляется. */
 calc_line_cycles:
 #if TASK2_PERIODIC_ONLY
-    /* 2 Мбит/с: один кадр 8N1 занимает 80 тактов CPU. */
-    ldi r18, 80
+    /* A 16-bit multiplication by the compile-time 8N1 frame duration. */
+    ldi r18, lo8(UART_FRAME_CYCLES_TASK2)
     mul r24, r18
     mov r20, r0
     mov r21, r1
+    ldi r18, hi8(UART_FRAME_CYCLES_TASK2)
+    mul r24, r18
+    add r21, r0
 #else
     ldi r18, 80 /* 1360 = 80 + 5×256; так реализуется умножение длины на длительность кадра; загрузить константу 80 в r18; следующая инструкция использует это значение. */
     mul r24, r18 /* умножить r24, r18; 16-битный результат окажется в r1:r0. */
