@@ -1,16 +1,20 @@
 services:
   # Поднимаем вторую независимую копию сервера приложений, чтобы проверить общую БД.
   app2:
+    image: linear-service:local
     build:
       context: .
       dockerfile: Dockerfile
     environment:
-      DB_HOST: ${DB_HOST:-database}
-      DB_PORT: ${DB_PORT:-5432}
-      DB_NAME: ${DB_NAME:-linear}
-      DB_USER: ${DB_USER:-linear}
-      DB_PASSWORD: ${DB_PASSWORD:-coursework_demo_password}
+      DB_HOST: ${DB_HOST:?DB_HOST must be set in .env}
+      DB_PORT: ${DB_PORT:?DB_PORT must be set in .env}
+      DB_NAME: ${DB_NAME:?DB_NAME must be set in .env}
+      DB_USER: ${DB_USER:?DB_USER must be set in .env}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
       MAX_INPUT: ${MAX_INPUT:-9223372036854775806}
+      APP_THREADS: ${APP_THREADS:-8}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-16}
+      DB_TIMEOUT_SECONDS: ${DB_TIMEOUT_SECONDS:-5}
     depends_on:
       database:
         condition: service_healthy
